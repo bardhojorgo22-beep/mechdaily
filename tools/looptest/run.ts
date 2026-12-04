@@ -214,6 +214,21 @@ check(
   `pressing again works after a crash: ${retry.showToast}`
 );
 
+// 9. the midnight job never fired for two days: the first page load catches up, with one post (not two)
+{
+  const { redis } = await import('@devvit/web/server');
+  const { dayKey } = await import('../../src/shared/game/arenas');
+  const twoAgo = dayKey(new Date(Date.now() - 2 * 86400000));
+  await redis.set('game:day', twoAgo);
+  const before = log.filter((l) => l.startsWith('POST ')).length;
+  as('friend1');
+  const r = await req('/init');
+  check(r.json.day === dayKey(new Date()), `catch-up moves the game to today (${twoAgo} -> ${r.json.day})`);
+  check(log.filter((l) => l.startsWith('POST ')).length === before + 1, 'catch-up makes exactly one new post');
+  const again = await req('/init');
+  check(again.json.day === r.json.day, 'second load does nothing more');
+}
+
 console.log('\n── what Reddit would see ──');
 for (const l of log) console.log(l);
 console.log(`\n${fails ? `${fails} FAILED` : 'ALL PASSED'}`);

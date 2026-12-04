@@ -42,6 +42,7 @@ import {
   postDay,
   adoptPost,
   ensureTodayPost,
+  catchUp,
   saveBuild,
 } from '../core/state';
 
@@ -57,6 +58,8 @@ const nextMidnight = () => {
 
 api.get('/init', async (c) => {
   try {
+    const caught = await catchUp();
+    if (caught.length) console.log('caught up missed days:', caught.join(' | '));
     const { day, dayNumber } = await ensureState();
     const { userId, username, postId } = context;
     let pDay = postId ? await postDay(postId) : null;

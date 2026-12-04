@@ -297,12 +297,30 @@ export const leaderboard = async () => {
 };
 
 // ── the daily rollover ──────────────────────────────────
-export const runRollover = async (): Promise<string> => {
+/**
+ * If the midnight job was missed (scheduler hiccup, outage), run every missed rollover now.
+ * Only the last one makes a post, so a 2-day gap doesn't spam the sub with stale posts.
+ * Called on every page load and by the scheduler, and safe to call concurrently (per-day lock).
+ */
+export const catchUp = async (): Promise<string[]> => {
+  const done: string[] = [];
+  for (let i = 0; i < 7; i++) {
+    const { day } = await ensureState();
+    const today = dayKey(new Date());
+    if (day >= today) break;
+    const msg = await runRollover({ post: nextDay(day) >= today });
+    done.push(msg);
+    if (msg.includes('already done') || msg.startsWith('Tournament failed')) break;
+  }
+  return done;
+};
+
+export const runRollover = async (opts: { post?: boolean } = {}): Promise<string> => {
   const { day, dayNumber } = await ensureState();
   const got = await redis.hSetNX(K.locks, `rollover:${day}`, new Date().toISOString());
   if (!got) return `rollover for ${day} already done`;
   try {
-    return await rolloverDay(day, dayNumber);
+    return await rolloverDay(day, dayNumber, opts.post ?? true);
   } catch (err) {
     // never leave a day stuck: if anything failed before the day advanced, free it so it can run again
     console.error('rollover failed', err);
@@ -312,7 +330,7 @@ export const runRollover = async (): Promise<string> => {
   }
 };
 
-const rolloverDay = async (day: string, dayNumber: number): Promise<string> => {
+const rolloverDay = async (day: string, dayNumber: number, makePost: boolean): Promise<string> => {
   const arena = getArena(arenaForDay(day).id);
   const tax = await getTax(day);
   const raw = await redis.hGetAll(K.entries(day));
@@ -385,7 +403,7 @@ const rolloverDay = async (day: string, dayNumber: number): Promise<string> => {
 
   let newPostId: string | null = null;
   try {
-    newPostId = (await createDailyPost(tomorrow, tomorrowNumber)).id;
+    if (makePost) newPostId = (await createDailyPost(tomorrow, tomorrowNumber)).id;
   } catch (err) {
     console.error('could not create daily post (will retry when someone opens the game)', err);
   }

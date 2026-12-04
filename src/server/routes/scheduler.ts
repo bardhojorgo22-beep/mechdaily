@@ -1,11 +1,13 @@
 import { Hono } from 'hono';
-import { runRollover } from '../core/state';
+import { catchUp } from '../core/state';
 
 export const scheduler = new Hono();
 
 scheduler.post('/daily-rollover', async (c) => {
   try {
-    const msg = await runRollover();
+    const caught = await catchUp();
+    // catchUp rolls every day that's behind the real UTC date (normally exactly one)
+    const msg = caught.length ? caught.join(' | ') : 'already up to date';
     console.log(msg);
     return c.json({ status: 'ok' });
   } catch (error) {
